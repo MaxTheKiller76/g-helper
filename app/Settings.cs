@@ -144,7 +144,7 @@ namespace GHelper
             buttonEco.BorderColor = colorEco;
             buttonStandard.BorderColor = colorStandard;
             buttonUltimate.BorderColor = colorTurbo;
-            buttonOptimized.BorderColor = colorEco;
+            buttonOptimized.BorderColor = Color.FromArgb(164, 118, 231);
             buttonXGM.BorderColor = colorTurbo;
 
             buttonMiniled.BorderColor = colorTurbo;
@@ -1971,7 +1971,6 @@ namespace GHelper
             switch (GPUMode)
             {
                 case AsusACPI.GPUModeEco:
-                    buttonOptimized.BorderColor = colorEco;
                     buttonEco.Activated = !GPUAuto;
                     buttonOptimized.Activated = GPUAuto;
                     labelGPU.Text = Properties.Strings.GPUMode + ": " + Properties.Strings.GPUModeEco;
@@ -1983,7 +1982,6 @@ namespace GHelper
                     panelGPU.AccessibleName = Properties.Strings.GPUMode + " - " + Properties.Strings.UltimateMode;
                     break;
                 default:
-                    buttonOptimized.BorderColor = colorStandard;
                     buttonStandard.Activated = !GPUAuto;
                     buttonOptimized.Activated = GPUAuto;
                     labelGPU.Text = Properties.Strings.GPUMode + ": " + (AppConfig.IsAlwaysUltimate() ? Properties.Strings.GPUModeUltimate : Properties.Strings.GPUModeStandard);
@@ -2071,7 +2069,7 @@ namespace GHelper
         public void ButtonEnabled(RButton but, bool enabled)
         {
             but.Enabled = enabled;
-            but.BackColor = but.Enabled ? Color.FromArgb(255, but.BackColor) : Color.FromArgb(100, but.BackColor);
+            but.SetBackgroundOpacity(but.Enabled ? 255 : 100);
         }
 
         public void VisualiseBatteryTitle(int limit)

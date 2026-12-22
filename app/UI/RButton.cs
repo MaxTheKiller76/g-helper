@@ -68,6 +68,8 @@ namespace GHelper.UI
             set => base.BackColor = value;
         }
 
+        internal void SetBackgroundOpacity(int alpha) => base.BackColor = Color.FromArgb(alpha, base.BackColor);
+
         protected override bool ShowFocusCues => false;
 
         public RButton()
