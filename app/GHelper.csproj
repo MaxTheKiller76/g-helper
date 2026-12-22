@@ -19,7 +19,11 @@
     <OutputPath>bin\x64\$(Configuration)\</OutputPath>
     <IntermediateOutputPath>obj\x64\$(Configuration)\</IntermediateOutputPath>
     <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
-    <AssemblyVersion>0.294</AssemblyVersion>
+    <UpstreamVersion>0.294.0</UpstreamVersion>
+    <FluentRevision>4</FluentRevision>
+    <Version>$(UpstreamVersion)-fluent.$(FluentRevision)</Version>
+    <AssemblyVersion>$(UpstreamVersion).$(FluentRevision)</AssemblyVersion>
+    <FileVersion>$(AssemblyVersion)</FileVersion>
     <NoWarn>$(NoWarn);WFO1000</NoWarn>
   </PropertyGroup>
 

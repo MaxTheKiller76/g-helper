@@ -6,10 +6,17 @@ A fork of [G-Helper by seerge](https://github.com/seerge/g-helper) with a Fluent
 
 **[Download GHelper.exe](https://github.com/MaxTheKiller76/g-helper/releases/latest/download/GHelper.exe)** · [Download ZIP](https://github.com/MaxTheKiller76/g-helper/releases/latest/download/GHelper.zip) · [Release notes](https://github.com/MaxTheKiller76/g-helper/releases/latest)
 
-This unsigned Windows x64 build requires the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0). To update, quit G-Helper, replace your existing `GHelper.exe` with the latest download from this fork, and reopen it.
+This unsigned Windows x64 build requires the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0). **Coming from Fluent 3 or earlier?** Quit G-Helper, replace your existing `GHelper.exe` with the latest download from this fork, and reopen it once. Earlier builds still check the upstream repository.
+
+### Updates in Fluent 4 and later
+
+G-Helper checks [this fork's latest stable release](https://github.com/MaxTheKiller76/g-helper/releases/latest) at startup and every 12 hours, even while the dashboard is closed. Right-click the tray icon and choose **Check for G-Helper updates…** to check immediately. Clicking the version label opens this fork's releases when you're up to date.
+
+G-Helper asks before installing an update. It verifies the download against GitHub's SHA-256 digest and checks the executable version against the release tag. The previous executable is kept alongside the new one as `GHelper.exe.previous`. Your settings and [home Wi-Fi list](Home-Wi-Fi-charging.md) stay on your PC. Setting `skip_updates` to `1` in the G-Helper configuration disables automatic checks.
 
 ## What's new
 
+- Automatic charge limits of 80% on your home Wi-Fi and 100% elsewhere.
 - Redesigned dashboard and settings with Fluent controls and Windows accent colors.
 - Translucent Acrylic window blur that stays visible out of focus on supported Windows 11 builds. Find **Acrylic window blur** under **Extra Settings → Other**.
 - A short dashboard entrance and smooth button, switch, and slider transitions that follow Windows’ **Animation effects** setting.
@@ -24,6 +31,12 @@ dotnet publish .\app\GHelper.csproj -c Release -r win-x64 --no-self-contained -p
 ```
 
 The build writes `app/bin/fluent/GHelper.exe`.
+
+### Publishing a Fluent update
+
+Increment `FluentRevision` in `app/GHelper.csproj` before building. For example, upstream `0.294.0` with revision `5` produces file version `0.294.0.5` and uses release tag `v0.294-fluent.5`. Include a nonzero patch number in the tag when present. Publish a stable GitHub release on this fork and mark it Latest. Attach `GHelper.exe` or a `GHelper.zip` containing only that file at the archive root.
+
+Run `dotnet run --project tests/FluentUpdates -- --test-build app/bin/fluent/GHelper.exe` to test the updater against a temporary copy. Add `--live` to also fetch and verify the current public release.
 
 ## Upstream G-Helper
 
@@ -307,10 +320,10 @@ Battery level, lighting, equalizer presets, sidetone, microphone and AI noise ca
 - [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) for some RGB protocol details for external keyboards support
 
 ### Code Signing Policy
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/)
+Fluent releases from this fork are unsigned. The upstream project uses [SignPath.io](https://about.signpath.io/) and the [SignPath Foundation](https://signpath.org/).
 
 ### Privacy Policy
-This program will not transfer any information to other networked systems
+The update checker contacts GitHub for public release metadata and downloads the application only after approval. The update request contains no Wi-Fi names, local settings or device identifiers.
 
 ### Disclaimers
 "Asus", "ROG", "TUF", and "Armoury Crate" are trademarked by and belong to AsusTek Computer, Inc. I make no claims to these or any assets belonging to AsusTek Computer and use them purely for informational purposes only.

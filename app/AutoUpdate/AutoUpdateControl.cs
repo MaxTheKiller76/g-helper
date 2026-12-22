@@ -1,205 +1,145 @@
-﻿using GHelper.Helpers;
+using GHelper.Helpers;
 using System.Diagnostics;
 using System.Net.Http;
-using System.Reflection;
-using System.Text.Json;
-using System.Text.RegularExpressions;
 
-namespace GHelper.AutoUpdate
+namespace GHelper.AutoUpdate;
+
+internal sealed class AutoUpdateControl
 {
-    public class AutoUpdateControl
+    private static readonly Version Installed = typeof(AutoUpdateControl).Assembly.GetName().Version!;
+    private static readonly HttpClient Client = FluentRelease.CreateClient();
+    private readonly SettingsForm settings;
+    private readonly System.Windows.Forms.Timer timer = new() { Interval = 3000 };
+    private FluentRelease? available;
+    private string? notified;
+    private bool busy;
+    private bool exiting;
+
+    internal AutoUpdateControl(SettingsForm form)
     {
-
-        SettingsForm settings;
-
-        public string versionUrl = "https://github.com/seerge/g-helper/releases";
-        public bool update = false;
-
-        static long lastUpdate;
-
-        public AutoUpdateControl(SettingsForm settingsForm)
+        settings = form;
+        ShowVersion();
+        // The dashboard may stay hidden for the entire session when started by Task Scheduler.
+        timer.Tick += async (_, _) => await CheckAsync();
+        Application.ApplicationExit += (_, _) =>
         {
-            settings = settingsForm;
-            var appVersion = new Version(Assembly.GetExecutingAssembly().GetName().Version.ToString());
-            settings.SetVersionLabel(Properties.Strings.VersionLabel + $": {appVersion.Major}.{appVersion.Minor}.{appVersion.Build}");
-        }
+            exiting = true;
+            timer.Dispose();
+        };
+        if (!AppConfig.Is("skip_updates")) timer.Start();
+    }
 
-        public void CheckForUpdates()
+    private void ShowVersion()
+    {
+        if (available == null)
+            settings.SetVersionLabel(FluentRelease.TagFor(Installed));
+        else
+            settings.SetVersionLabel($"{Properties.Strings.DownloadUpdate} {available.Tag}", true);
+    }
+
+    internal void OpenReleases()
+    {
+        try { Process.Start(new ProcessStartInfo(FluentRelease.ReleasesPage) { UseShellExecute = true }); }
+        catch (Exception ex) { Logger.WriteLine("Could not open Fluent releases: " + ex.Message); }
+    }
+
+    internal async Task CheckAsync(bool manual = false)
+    {
+        if (busy || (!manual && AppConfig.Is("skip_updates"))) return;
+        busy = true;
+        timer.Stop();
+        bool success = false;
+        try
         {
-            // Run update once per 12 hours
-            if (Math.Abs(DateTimeOffset.Now.ToUnixTimeSeconds() - lastUpdate) < 43200) return;
-            lastUpdate = DateTimeOffset.Now.ToUnixTimeSeconds();
-
-            Task.Run(async () =>
+            var latest = await FluentRelease.LatestAsync(Client);
+            if (exiting || settings.IsDisposed) return;
+            if (latest == null) throw new InvalidDataException("No compatible Fluent release asset found.");
+            success = true;
+            available = latest.Version > Installed ? latest : null;
+            Logger.WriteLine($"Fluent update check: installed {FluentRelease.TagFor(Installed)}, latest {latest.Tag}");
+            ShowVersion();
+            if (available == null)
             {
-                await Task.Delay(TimeSpan.FromSeconds(1));
-                CheckForUpdatesAsync();
-            });
-        }
-
-        public void Update()
-        {
-            if (update)
+                if (manual) settings.ShowMessage($"G-Helper {FluentRelease.TagFor(Installed)} is up to date.", "G-Helper Fluent");
+            }
+            else if (manual || AppConfig.GetString("skip_version") != available.Tag)
             {
-                Task.Run(() =>
+                if (manual || settings.Visible) await OfferAsync(available);
+                else if (notified != available.Tag)
                 {
-                    CheckForUpdatesAsync(true);
+                    notified = available.Tag;
+                    Program.trayIcon.ShowBalloonTip(6000, "G-Helper Fluent",
+                        $"{available.Tag} is available. Open G-Helper to review the update.", ToolTipIcon.Info);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.WriteLine("Fluent update check failed: " + ex.Message);
+            if (manual && !exiting && !settings.IsDisposed)
+                settings.ShowMessage("Could not check the fork's releases. Please try again later.", "G-Helper Fluent");
+        }
+        finally
+        {
+            busy = false;
+            if (!exiting && !settings.IsDisposed && !AppConfig.Is("skip_updates"))
+            {
+                timer.Interval = (int)(success ? TimeSpan.FromHours(12) : TimeSpan.FromMinutes(15)).TotalMilliseconds;
+                timer.Start();
+            }
+        }
+    }
+
+    internal async Task DashboardOpenedAsync()
+    {
+        if (busy || available == null || AppConfig.Is("skip_updates") ||
+            AppConfig.GetString("skip_version") == available.Tag) return;
+        busy = true;
+        try { await OfferAsync(available); }
+        finally { busy = false; }
+    }
+
+    internal async Task VersionClickedAsync()
+    {
+        if (available == null) OpenReleases();
+        else await CheckAsync(manual: true);
+    }
+
+    private async Task OfferAsync(FluentRelease release)
+    {
+        var answer = settings.ShowMessage(
+            $"Update G-Helper Fluent to {release.Tag} from MaxTheKiller76/g-helper?\n\n" +
+            "This unsigned build will replace the current executable and restart G-Helper.",
+            "G-Helper Fluent", MessageBoxButtons.YesNo);
+        if (answer != DialogResult.Yes)
+        {
+            AppConfig.Set("skip_version", release.Tag);
+            return;
+        }
+
+        try
+        {
+            var bytes = await release.DownloadAsync(Client);
+            if (exiting || settings.IsDisposed) return;
+            UpdateInstaller.Install(Application.ExecutablePath, bytes, release.Version, path =>
+            {
+                using var process = Process.Start(new ProcessStartInfo(path)
+                {
+                    WorkingDirectory = Path.GetDirectoryName(path)!,
+                    UseShellExecute = false
                 });
-            } else
-            {
-                LoadReleases();
-            }
+                if (process == null) throw new IOException("G-Helper could not restart.");
+            });
+            exiting = true;
+            timer.Stop();
+            Application.Exit();
         }
-
-        public void LoadReleases()
+        catch (Exception ex)
         {
-            try
-            {
-                Process.Start(new ProcessStartInfo(versionUrl) { UseShellExecute = true });
-            }
-            catch (Exception ex)
-            {
-                Logger.WriteLine("Failed to open releases page:" + ex.Message);
-            }
+            Logger.WriteLine("Fluent update was not installed: " + ex.Message);
+            if (!settings.IsDisposed && settings.ShowMessage(
+                "The update could not be verified or installed. Open the fork's releases page?",
+                "G-Helper Fluent", MessageBoxButtons.YesNo) == DialogResult.Yes) OpenReleases();
         }
-
-        async void CheckForUpdatesAsync(bool force = false)
-        {
-
-            if (AppConfig.Is("skip_updates")) return;
-
-            try
-            {
-
-                using (var httpClient = new HttpClient())
-                {
-                    httpClient.DefaultRequestHeaders.Add("User-Agent", "G-Helper App");
-                    var json = await httpClient.GetStringAsync("https://api.github.com/repos/seerge/g-helper/releases/latest");
-                    var config = JsonSerializer.Deserialize<JsonElement>(json);
-                    var tag = config.GetProperty("tag_name").ToString().Replace("v", "");
-                    var assets = config.GetProperty("assets");
-
-                    string url = null;
-
-                    for (int i = 0; i < assets.GetArrayLength(); i++)
-                    {
-                        if (assets[i].GetProperty("browser_download_url").ToString().Contains(".zip"))
-                            url = assets[i].GetProperty("browser_download_url").ToString();
-                    }
-
-                    if (url is null)
-                        url = assets[0].GetProperty("browser_download_url").ToString();
-
-                    var gitVersion = new Version(tag);
-                    var appVersion = new Version(Assembly.GetExecutingAssembly().GetName().Version.ToString());
-                    //appVersion = new Version("0.50.0.0"); 
-
-                    if (gitVersion.CompareTo(appVersion) > 0)
-                    {
-                        versionUrl = url;
-                        update = true;
-                        settings.SetVersionLabel(Properties.Strings.DownloadUpdate + $": {appVersion.Major}.{appVersion.Minor}.{appVersion.Build} → {tag}", true);
-
-                        string[] args = Environment.GetCommandLineArgs();
-                        if (force || args.Length > 1 && args[1] == "autoupdate")
-                        {
-                            AutoUpdate(url);
-                            return;
-                        }
-
-                        if (AppConfig.GetString("skip_version") != tag)
-                        {
-                            DialogResult dialogResult = settings.ShowMessage(Properties.Strings.DownloadUpdate + ": G-Helper " + tag + "?", "Update", MessageBoxButtons.YesNo);
-                            if (dialogResult == DialogResult.Yes)
-                                AutoUpdate(url);
-                            else
-                                AppConfig.Set("skip_version", tag);
-                        }
-
-                    }
-                    else
-                    {
-                        Logger.WriteLine($"Latest version {appVersion}");
-                    }
-
-                }
-            }
-            catch (Exception ex)
-            {
-                Logger.WriteLine("Failed to check for updates:" + ex.Message);
-            }
-
-        }
-
-        public static string EscapeString(string input)
-        {
-            return Regex.Replace(Regex.Replace(input, @"\[|\]", "`$0"), @"\'", "''");
-        }
-
-        async void AutoUpdate(string requestUri)
-        {
-
-            Uri uri = new Uri(requestUri);
-            string zipName = Path.GetFileName(uri.LocalPath);
-
-            string exeLocation = Application.ExecutablePath;
-            string exeDir = Path.GetDirectoryName(exeLocation);
-            //exeDir = "C:\\Program Files\\GHelper";
-            string exeName = Path.GetFileName(exeLocation);
-            string zipLocation = exeDir + "\\" + zipName;
-
-            using (HttpClient client = new HttpClient())
-            {
-
-                client.DefaultRequestHeaders.Add("User-Agent", "G-Helper App");
-                Logger.WriteLine(requestUri);
-                Logger.WriteLine(exeDir);
-                Logger.WriteLine(zipName);
-                Logger.WriteLine(exeName);
-
-                try
-                {
-                    var bytes = await client.GetByteArrayAsync(uri);
-                    File.WriteAllBytes(zipLocation, bytes);
-                    Logger.WriteLine($"Downloaded {bytes.Length}b: {zipLocation} (exists={File.Exists(zipLocation)}, size={new FileInfo(zipLocation).Length})");
-                }
-                catch (Exception ex)
-                {
-                    Logger.WriteLine(ex.Message);
-                    if (!ProcessHelper.IsUserAdministrator())
-                    {
-                        ProcessHelper.RunAsAdmin("autoupdate");
-                        Application.Exit();
-                    } else
-                    {
-                        LoadReleases();
-                    }
-                    return;
-                }
-
-                string command = $"$ErrorActionPreference = \"Stop\"; Set-Location -Path '{EscapeString(exeDir)}'; Wait-Process -Name \"GHelper\"; Expand-Archive \"{zipName}\" -DestinationPath . -Force; Remove-Item \"{zipName}\" -Force; \".\\{exeName}\"; ";
-                Logger.WriteLine(command);
-
-                try
-                {
-                    var cmd = new Process();
-                    cmd.StartInfo.WorkingDirectory = exeDir;
-                    cmd.StartInfo.UseShellExecute = false;
-                    cmd.StartInfo.CreateNoWindow = true;
-                    cmd.StartInfo.FileName = "powershell";
-                    cmd.StartInfo.Arguments = command;
-                    if (ProcessHelper.IsUserAdministrator()) cmd.StartInfo.Verb = "runas";
-                    cmd.Start();
-                }
-                catch (Exception ex)
-                {
-                    Logger.WriteLine(ex.Message);
-                }
-
-                Application.Exit();
-            }
-
-        }
-
     }
 }

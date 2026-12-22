@@ -704,13 +704,13 @@ namespace GHelper
             }
         }
 
-        private void SettingsForm_VisibleChanged(object? sender, EventArgs e)
+        private async void SettingsForm_VisibleChanged(object? sender, EventArgs e)
         {
             sensorTimer.Enabled = this.Visible || sensorsAlways;
             if (this.Visible)
             {
-                Task.Run((Action)RefreshPeripheralsBattery);
-                updateControl.CheckForUpdates();
+                _ = Task.Run((Action)RefreshPeripheralsBattery);
+                await updateControl.DashboardOpenedAsync();
             }
         }
 
@@ -944,6 +944,10 @@ namespace GHelper
             menuOverlayGameOnly.Enabled = AppConfig.IsOverlay();
             contextMenuStrip.Items.Add(menuOverlayGameOnly);
 
+            var checkUpdates = new ToolStripMenuItem("Check for G-Helper updates…") { Margin = padding };
+            checkUpdates.Click += async (_, _) => await updateControl.CheckAsync(manual: true);
+            contextMenuStrip.Items.Add(checkUpdates);
+
             var quit = new ToolStripMenuItem(Properties.Strings.Quit);
             quit.Click += ButtonQuit_Click;
             quit.Margin = padding;
@@ -976,23 +980,13 @@ namespace GHelper
 
         public void SetVersionLabel(string label, bool update = false)
         {
-            if (InvokeRequired)
-                Invoke(delegate
-                {
-                    labelVersion.Text = label;
-                    if (update) labelVersion.ForeColor = colorTurbo;
-                });
-            else
-            {
-                labelVersion.Text = label;
-                if (update) labelVersion.ForeColor = colorTurbo;
-            }
+            labelVersion.Text = label;
+            labelVersion.ForeColor = update ? colorTurbo : FluentTheme.SecondaryText;
         }
 
-
-        private void LabelVersion_Click(object? sender, EventArgs e)
+        private async void LabelVersion_Click(object? sender, EventArgs e)
         {
-            updateControl.Update();
+            await updateControl.VersionClickedAsync();
         }
 
 
