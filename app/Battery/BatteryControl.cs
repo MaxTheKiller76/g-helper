@@ -38,7 +38,15 @@ namespace GHelper.Battery
         {
             chargeFull = false;
             Logger.WriteLine("Battery fully charged");
-            Program.settingsForm.Invoke(Program.settingsForm.VisualiseBatteryFull);
+            Program.settingsForm.Invoke(() =>
+            {
+                if (HomeCharging.Enabled)
+                {
+                    SetBatteryChargeLimit();
+                    HomeCharging.RefreshSoon();
+                }
+                else Program.settingsForm.VisualiseBatteryFull();
+            });
         }
 
         public static void AutoBattery(bool init = false)
@@ -62,11 +70,11 @@ namespace GHelper.Battery
             }
         }
 
-        public static void SetBatteryChargeLimit(int setLimit = -1)
+        public static bool SetBatteryChargeLimit(int setLimit = -1)
         {
             int limit = setLimit;
             if (limit < 0) limit = AppConfig.Get("charge_limit");
-            if (limit < 40 || limit > 100) return;
+            if (limit < 40 || limit > 100) return false;
 
             if (AppConfig.IsChargeLimit6080())
             {
@@ -75,14 +83,15 @@ namespace GHelper.Battery
                 else if (limit < 60) limit = 60;
             }
 
+            int result = Program.acpi.DeviceSet(AsusACPI.BatteryLimit, limit, "BatteryLimit");
+            if (HomeCharging.Enabled && result != 1) return false;
             if (setLimit > 0) SetAsusChargeLimit(limit);
-
-            Program.acpi.DeviceSet(AsusACPI.BatteryLimit, limit, "BatteryLimit");
 
             AppConfig.Set("charge_limit", limit);
             chargeFull = false;
 
             Program.settingsForm.VisualiseBattery(limit);
+            return result == 1;
         }
 
         public static void BatteryReport()

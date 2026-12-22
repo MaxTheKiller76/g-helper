@@ -223,6 +223,7 @@ namespace GHelper
             if (AppConfig.IsOverlay())
                 hardwareOverlay?.StartOverlay();
 
+            HomeCharging.Start();
             Application.ApplicationExit += OnExit;
             try { Application.Run(); }
             finally { WindowComposition.Shutdown(); }
@@ -470,6 +471,7 @@ namespace GHelper
 
         static void OnExit(object sender, EventArgs e)
         {
+            HomeCharging.Stop();
             if (trayIcon is not null)
             {
                 trayIcon.Visible = false;

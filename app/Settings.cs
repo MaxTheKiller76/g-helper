@@ -240,7 +240,9 @@ namespace GHelper
             sliderBattery.MouseUp += SliderBattery_MouseUp;
             sliderBattery.KeyUp += SliderBattery_KeyUp;
             sliderBattery.ValueChanged += SliderBattery_ValueChanged;
-            batteryTimer.Tick += (_, _) => { batteryTimer.Stop(); BatteryControl.SetBatteryChargeLimit(sliderBattery.Value); };
+            batteryTimer.Tick += (_, _) => { batteryTimer.Stop(); if (!HomeCharging.Enabled) BatteryControl.SetBatteryChargeLimit(sliderBattery.Value); };
+            labelBatteryTitle.Cursor = Cursors.Hand;
+            labelBatteryTitle.Click += (_, _) => HomeCharging.Edit();
             if (AppConfig.IsChargeLimit6080()) sliderBattery.supportedValues = new() { 60, 65, 70, 75, 80, 100 };
 
             sensorTimer = new System.Timers.Timer(AppConfig.Get("sensor_timer", 1000));
@@ -747,6 +749,7 @@ namespace GHelper
             if (m.Msg == NativeMethods.WM_POWERBROADCAST && m.WParam == (IntPtr)NativeMethods.PBT_APMSUSPEND)
             {
                 Logger.WriteLine("System Suspend");
+                HomeCharging.Suspend();
                 GPUModeControl.suspended = true;
                 Program.modeControl.SleepReset();
                 m.Result = (IntPtr)1;
@@ -757,6 +760,7 @@ namespace GHelper
                 Logger.WriteLine("System Resume");
                 GPUModeControl.suspended = false;
                 BatteryControl.AutoBattery();
+                HomeCharging.RefreshSoon();
                 m.Result = (IntPtr)1;
             }
 
@@ -897,6 +901,11 @@ namespace GHelper
 
                 contextMenuStrip.Items.Add("-");
             }
+
+            var homeWifi = new ToolStripMenuItem("Home Wi-Fi charging…") { Margin = padding };
+            homeWifi.Click += (_, _) => HomeCharging.Edit();
+            contextMenuStrip.Items.Add(homeWifi);
+            contextMenuStrip.Items.Add("-");
 
             var bwIcon = new ToolStripMenuItem(Properties.Strings.BWTrayIcon);
             bwIcon.Margin = padding;
@@ -2074,12 +2083,14 @@ namespace GHelper
 
         public void VisualiseBatteryTitle(int limit)
         {
-            labelBatteryTitle.Text = Properties.Strings.BatteryChargeLimit + ": " + limit.ToString() + "%";
+            labelBatteryTitle.Text = HomeCharging.Enabled ? HomeCharging.Title(limit)
+                : Properties.Strings.BatteryChargeLimit + ": " + limit.ToString() + "%";
         }
 
         public void VisualiseBattery(int limit)
         {
             if (InvokeRequired) { Invoke(() => VisualiseBattery(limit)); return; }
+            sliderBattery.Enabled = !HomeCharging.Enabled;
             VisualiseBatteryTitle(limit);
             sliderBattery.Value = limit;
 
@@ -2093,6 +2104,7 @@ namespace GHelper
         {
             if (InvokeRequired) { Invoke(VisualiseBatteryFull); return; }
             bool full = BatteryControl.chargeFull;
+            if (HomeCharging.Enabled) VisualiseBatteryTitle(sliderBattery.Value);
             buttonBatteryFull.BackColor = buttonMain;
             buttonBatteryFull.ForeColor = full ? foreMain : FluentTheme.SecondaryText;
             buttonBatteryFull.BorderColor = FluentTheme.Accent;
